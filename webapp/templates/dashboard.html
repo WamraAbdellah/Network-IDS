@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Network IDS Dashboard</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:      #0d1117;
+      --surface: #161b22;
+      --surface2:#1c2128;
+      --border:  #30363d;
+      --accent:  #58a6ff;
+      --red:     #f85149;
+      --orange:  #e3613a;
+      --yellow:  #d29922;
+      --green:   #3fb950;
+      --purple:  #bc8cff;
+      --text:    #c9d1d9;
+      --muted:   #8b949e;
+      --radius:  8px;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      min-height: 100vh;
+    }
+
+    /* ── Header ── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1rem 2rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .header-left { display: flex; align-items: center; gap: 1rem; }
+    header h1 { font-size: 1.2rem; color: var(--accent); letter-spacing: .3px; }
+    .header-right { display: flex; align-items: center; gap: 1.5rem; }
+    #last-update { font-size: .75rem; color: var(--muted); }
+
+    #live-badge {
+      display: flex; align-items: center; gap: .4rem;
+      font-size: .78rem; color: var(--green); font-weight: 600;
+    }
+    #live-badge .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--green); animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.25} }
+
+    /* ── Nav tabs ── */
+    nav {
+      display: flex; gap: 0;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 2rem;
+    }
+    nav button {
+      background: none; border: none; color: var(--muted);
+      padding: .65rem 1.1rem; cursor: pointer; font-size: .85rem;
+      border-bottom: 2px solid transparent; transition: all .15s;
+    }
+    nav button:hover    { color: var(--text); }
+    nav button.active   { color: var(--accent); border-bottom-color: var(--accent); }
+
+    /* ── Main layout ── */
+    main { padding: 1.5rem 2rem; display: flex; flex-direction: column; gap: 1.4rem; }
+
+    .tab-pane { display: none; flex-direction: column; gap: 1.4rem; }
+    .tab-pane.active { display: flex; }
+
+    /* ── Stat cards ── */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+      gap: 1rem;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.1rem 1.3rem;
+      transition: border-color .2s;
+    }
+    .stat-card:hover { border-color: var(--accent); }
+    .stat-card .label {
+      font-size: .7rem; color: var(--muted);
+      text-transform: uppercase; letter-spacing: .6px;
+    }
+    .stat-card .value {
+      font-size: 1.9rem; font-weight: 700; margin-top: .25rem; line-height: 1;
+    }
+    .stat-card .sub { font-size: .72rem; color: var(--muted); margin-top: .3rem; }
+    .stat-card.blue   .value { color: var(--accent); }
+    .stat-card.red    .value { color: var(--red); }
+    .stat-card.yellow .value { color: var(--yellow); }
+    .stat-card.green  .value { color: var(--green); }
+    .stat-card.purple .value { color: var(--purple); }
+
+    /* ── Cards ── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.2rem 1.3rem;
+    }
+    .card-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 1rem;
+    }
+    .card-header h2 { font-size: .88rem; color: var(--muted); font-weight: 500; }
+
+    /* ── Grid rows ── */
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .row-3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 1rem; }
+    .row-2-3 { display: grid; grid-template-columns: 2fr 1fr; gap: 1rem; }
+
+    /* ── Controls / filters ── */
+    .controls {
+      display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
+      margin-bottom: .9rem;
+    }
+    select, input[type=text] {
+      background: var(--surface2); border: 1px solid var(--border);
+      color: var(--text); border-radius: 6px;
+      padding: .3rem .65rem; font-size: .8rem;
+    }
+    .btn {
+      background: var(--surface2); border: 1px solid var(--border);
+      color: var(--text); border-radius: 6px;
+      padding: .3rem .75rem; font-size: .8rem; cursor: pointer;
+      transition: background .15s;
+    }
+    .btn:hover { background: var(--border); }
+    .btn.primary { background: #1f4275; border-color: var(--accent); color: var(--accent); }
+    .btn.primary:hover { background: #254f8f; }
+
+    /* ── Tables ── */
+    .tbl-wrap { overflow-x: auto; max-height: 380px; overflow-y: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .81rem; }
+    thead { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+    th {
+      color: var(--muted); text-align: left;
+      padding: .45rem .7rem; border-bottom: 1px solid var(--border);
+      font-weight: 500; white-space: nowrap;
+    }
+    td { padding: .45rem .7rem; border-bottom: 1px solid var(--surface2); font-family: monospace; font-size: .8rem; }
+    tr:hover td { background: var(--surface2); }
+
+    /* ── Badges ── */
+    .badge {
+      display: inline-block; padding: .12rem .55rem;
+      border-radius: 99px; font-size: .68rem; font-weight: 700;
+      text-transform: uppercase; letter-spacing: .4px;
+    }
+    .badge.high   { background: rgba(248,81,73,.15);  color: var(--red); }
+    .badge.medium { background: rgba(210,153,34,.15); color: var(--yellow); }
+    .badge.low    { background: rgba(63,185,80,.15);  color: var(--green); }
+
+    /* ── Bar mini ── */
+    .mini-bar {
+      display: flex; align-items: center; gap: .6rem;
+    }
+    .mini-bar .bar {
+      height: 6px; border-radius: 3px; background: var(--accent); min-width: 2px;
+    }
+
+    /* ── Empty state ── */
+    .empty { color: var(--muted); text-align: center; padding: 2rem; font-size: .85rem; }
+
+    /* ── Responsive ── */
+    @media (max-width: 900px) {
+      .row-2, .row-3, .row-2-3 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 600px) {
+      header, main { padding-left: 1rem; padding-right: 1rem; }
+      nav { padding: 0 1rem; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ─────────────────────────────────────────────────────────────── -->
+<header>
+  <div class="header-left">
+    <span style="font-size:1.5rem">🛡️</span>
+    <h1>Network IDS Dashboard</h1>
+  </div>
+  <div class="header-right">
+    <span id="last-update">Waiting for data…</span>
+    <div id="live-badge"><div class="dot"></div> LIVE</div>
+  </div>
+</header>
+
+<!-- ── Nav ────────────────────────────────────────────────────────────────── -->
+<nav>
+  <button class="active" onclick="showTab('overview', this)">Overview</button>
+  <button onclick="showTab('alerts', this)">Alerts</button>
+  <button onclick="showTab('packets', this)">Packets</button>
+  <button onclick="showTab('analytics', this)">Analytics</button>
+</nav>
+
+<!-- ── Main ───────────────────────────────────────────────────────────────── -->
+<main>
+
+  <!-- ══ TAB: Overview ══════════════════════════════════════════════════════ -->
+  <div id="tab-overview" class="tab-pane active">
+
+    <!-- Stat cards -->
+    <div class="stats-grid">
+      <div class="stat-card blue">
+        <div class="label">Total Packets</div>
+        <div class="value" id="s-total-pkts">—</div>
+        <div class="sub" id="s-pkts-1h-sub">— last hour</div>
+      </div>
+      <div class="stat-card yellow">
+        <div class="label">Alerts (24 h)</div>
+        <div class="value" id="s-alerts-24h">—</div>
+        <div class="sub" id="s-alerts-total-sub">— total</div>
+      </div>
+      <div class="stat-card red">
+        <div class="label">High Severity (24 h)</div>
+        <div class="value" id="s-high-alerts">—</div>
+        <div class="sub">requires attention</div>
+      </div>
+      <div class="stat-card purple">
+        <div class="label">Medium Severity (24 h)</div>
+        <div class="value" id="s-med-alerts">—</div>
+        <div class="sub">worth investigating</div>
+      </div>
+    </div>
+
+    <!-- Charts row -->
+    <div class="row-2-3">
+      <div class="card">
+        <div class="card-header"><h2>Alerts over time (last 24 h)</h2></div>
+        <canvas id="timeline-chart" height="130"></canvas>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2>Protocol breakdown (1 h)</h2></div>
+        <canvas id="proto-chart" height="130"></canvas>
+      </div>
+    </div>
+
+    <!-- Bottom row -->
+    <div class="row-2">
+      <div class="card">
+        <div class="card-header"><h2>Top Source IPs (1 h)</h2></div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>IP Address</th><th>Packets</th></tr></thead>
+            <tbody id="sources-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2>Most Triggered Rules (24 h)</h2></div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>Rule</th><th>Count</th></tr></thead>
+            <tbody id="rules-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /tab-overview -->
+
+  <!-- ══ TAB: Alerts ════════════════════════════════════════════════════════ -->
+  <div id="tab-alerts" class="tab-pane">
+    <div class="card">
+      <div class="card-header"><h2>Alert Log</h2></div>
+      <div class="controls">
+        <select id="alert-sev">
+          <option value="">All severities</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+        </select>
+        <select id="alert-rule">
+          <option value="">All rules</option>
+          <option value="PORT_SCAN">PORT_SCAN</option>
+          <option value="NULL_SCAN">NULL_SCAN</option>
+          <option value="XMAS_SCAN">XMAS_SCAN</option>
+          <option value="DOS_FLOOD">DOS_FLOOD</option>
+          <option value="ICMP_FLOOD">ICMP_FLOOD</option>
+          <option value="SSH_BRUTEFORCE">SSH_BRUTEFORCE</option>
+        </select>
+        <select id="alert-window">
+          <option value="60">Last 1 h</option>
+          <option value="360">Last 6 h</option>
+          <option value="1440" selected>Last 24 h</option>
+          <option value="10080">Last 7 d</option>
+        </select>
+        <button class="btn primary" onclick="loadAlerts()">Apply</button>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Rule</th>
+              <th>Severity</th>
+              <th>Source IP</th>
+              <th>Destination</th>
+              <th>Message</th>
+            </tr>
+          </thead>
+          <tbody id="alerts-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div><!-- /tab-alerts -->
+
+  <!-- ══ TAB: Packets ═══════════════════════════════════════════════════════ -->
+  <div id="tab-packets" class="tab-pane">
+    <div class="card">
+      <div class="card-header"><h2>Packet Log</h2></div>
+      <div class="controls">
+        <select id="pkt-proto">
+          <option value="">All protocols</option>
+          <option value="TCP">TCP</option>
+          <option value="UDP">UDP</option>
+          <option value="ICMP">ICMP</option>
+          <option value="OTHER">OTHER</option>
+        </select>
+        <input type="text" id="pkt-src" placeholder="Filter src IP…" style="width:140px" />
+        <select id="pkt-window">
+          <option value="10">Last 10 min</option>
+          <option value="60" selected>Last 1 h</option>
+          <option value="360">Last 6 h</option>
+        </select>
+        <button class="btn primary" onclick="loadPackets()">Apply</button>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Protocol</th>
+              <th>Source</th>
+              <th>Destination</th>
+              <th>Src Port</th>
+              <th>Dst Port</th>
+              <th>Flags</th>
+              <th>Size (B)</th>
+            </tr>
+          </thead>
+          <tbody id="packets-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div><!-- /tab-packets -->
+
+  <!-- ══ TAB: Analytics ════════════════════════════════════════════════════ -->
+  <div id="tab-analytics" class="tab-pane">
+    <div class="row-2">
+      <div class="card">
+        <div class="card-header"><h2>Packets per minute (last 1 h)</h2></div>
+        <canvas id="pkt-timeline-chart" height="140"></canvas>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2>Alert rule distribution (24 h)</h2></div>
+        <canvas id="rules-chart" height="140"></canvas>
+      </div>
+    </div>
+    <div class="row-2">
+      <div class="card">
+        <div class="card-header"><h2>Top targeted ports (1 h)</h2></div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>Port</th><th>Packets</th></tr></thead>
+            <tbody id="ports-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2>Top Source IPs (24 h)</h2></div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>IP Address</th><th>Packets</th></tr></thead>
+            <tbody id="sources-24h-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div><!-- /tab-analytics -->
+
+</main>
+
+<script>
+// ── Tab switching ──────────────────────────────────────────────────────────────
+function showTab(name, btn) {
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  btn.classList.add('active');
+}
+
+// ── Chart instances ────────────────────────────────────────────────────────────
+let timelineChart, protoChart, pktTimelineChart, rulesChart;
+
+const CHART_DEFAULTS = {
+  plugins: { legend: { labels: { color: '#8b949e', boxWidth: 12, font: { size: 11 } } } },
+};
+
+function fmtTime(iso) {
+  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+function fmtDateTime(iso) {
+  const d = new Date(iso);
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' })
+    + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+// ── Stats ──────────────────────────────────────────────────────────────────────
+async function loadStats() {
+  const d = await fetch('/api/stats').then(r => r.json()).catch(() => null);
+  if (!d) return;
+  document.getElementById('s-total-pkts').textContent   = d.total_packets.toLocaleString();
+  document.getElementById('s-pkts-1h-sub').textContent  = `${d.packets_1h.toLocaleString()} last hour`;
+  document.getElementById('s-alerts-24h').textContent   = d.alerts_24h.toLocaleString();
+  document.getElementById('s-alerts-total-sub').textContent = `${d.total_alerts.toLocaleString()} total`;
+  document.getElementById('s-high-alerts').textContent  = d.high_alerts_24h.toLocaleString();
+  document.getElementById('s-med-alerts').textContent   = d.med_alerts_24h.toLocaleString();
+}
+
+// ── Timeline chart ─────────────────────────────────────────────────────────────
+async function loadTimeline() {
+  const data = await fetch('/api/alerts_timeline?hours=24').then(r => r.json()).catch(() => []);
+  const labels = data.map(d => fmtTime(d.hour));
+  const counts = data.map(d => d.count);
+
+  if (timelineChart) timelineChart.destroy();
+  timelineChart = new Chart(document.getElementById('timeline-chart'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Alerts',
+        data: counts,
+        borderColor: '#f85149',
+        backgroundColor: 'rgba(248,81,73,.12)',
+        tension: .35,
+        fill: true,
+        pointRadius: 3,
+        pointHoverRadius: 5,
+      }]
+    },
+    options: {
+      ...CHART_DEFAULTS,
+      plugins: { ...CHART_DEFAULTS.plugins, legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#8b949e', maxTicksLimit: 8 }, grid: { color: '#1c2128' } },
+        y: { ticks: { color: '#8b949e' }, grid: { color: '#1c2128' }, beginAtZero: true },
+      }
+    }
+  });
+}
+
+// ── Protocol donut ────────────────────────────────────────────────────────────
+async function loadProtocols() {
+  const data = await fetch('/api/protocol_breakdown?minutes=60').then(r => r.json()).catch(() => []);
+  const COLORS = ['#58a6ff','#3fb950','#d29922','#f85149','#bc8cff','#79c0ff'];
+
+  if (protoChart) protoChart.destroy();
+  protoChart = new Chart(document.getElementById('proto-chart'), {
+    type: 'doughnut',
+    data: {
+      labels: data.map(d => d.protocol),
+      datasets: [{ data: data.map(d => d.count), backgroundColor: COLORS, borderWidth: 0 }]
+    },
+    options: { ...CHART_DEFAULTS, cutout: '62%' }
+  });
+}
+
+// ── Packet timeline ───────────────────────────────────────────────────────────
+async function loadPktTimeline() {
+  const data = await fetch('/api/packets_timeline?hours=1').then(r => r.json()).catch(() => []);
+  if (pktTimelineChart) pktTimelineChart.destroy();
+  pktTimelineChart = new Chart(document.getElementById('pkt-timeline-chart'), {
+    type: 'bar',
+    data: {
+      labels: data.map(d => fmtTime(d.minute)),
+      datasets: [{
+        label: 'Packets',
+        data: data.map(d => d.count),
+        backgroundColor: 'rgba(88,166,255,.5)',
+        borderColor: '#58a6ff',
+        borderWidth: 1,
+      }]
+    },
+    options: {
+      ...CHART_DEFAULTS,
+      plugins: { ...CHART_DEFAULTS.plugins, legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#8b949e', maxTicksLimit: 10 }, grid: { color: '#1c2128' } },
+        y: { ticks: { color: '#8b949e' }, grid: { color: '#1c2128' }, beginAtZero: true },
+      }
+    }
+  });
+}
+
+// ── Rules pie ─────────────────────────────────────────────────────────────────
+async function loadRulesChart() {
+  const data = await fetch('/api/alert_rules?minutes=1440').then(r => r.json()).catch(() => []);
+  const COLORS = ['#f85149','#d29922','#58a6ff','#3fb950','#bc8cff','#e3613a'];
+  if (rulesChart) rulesChart.destroy();
+  rulesChart = new Chart(document.getElementById('rules-chart'), {
+    type: 'pie',
+    data: {
+      labels: data.map(d => d.rule),
+      datasets: [{ data: data.map(d => d.count), backgroundColor: COLORS, borderWidth: 0 }]
+    },
+    options: { ...CHART_DEFAULTS }
+  });
+}
+
+// ── Generic bar table ─────────────────────────────────────────────────────────
+function renderBarTable(tbodyId, rows, keyField, valField) {
+  const tbody = document.getElementById(tbodyId);
+  const max   = rows[0]?.[valField] || 1;
+  tbody.innerHTML = rows.map(r => `
+    <tr>
+      <td>${r[keyField]}</td>
+      <td>
+        <div class="mini-bar">
+          <div class="bar" style="width:${Math.max(4, (r[valField]/max*100)).toFixed(0)}px"></div>
+          ${r[valField].toLocaleString()}
+        </div>
+      </td>
+    </tr>
+  `).join('') || `<tr><td colspan="2" class="empty">No data</td></tr>`;
+}
+
+// ── Top sources (overview) ────────────────────────────────────────────────────
+async function loadTopSources() {
+  const data = await fetch('/api/top_sources?minutes=60&limit=10').then(r => r.json()).catch(() => []);
+  renderBarTable('sources-tbody', data, 'ip', 'count');
+}
+
+// ── Top sources (analytics 24h) ───────────────────────────────────────────────
+async function loadTopSources24h() {
+  const data = await fetch('/api/top_sources?minutes=1440&limit=10').then(r => r.json()).catch(() => []);
+  renderBarTable('sources-24h-tbody', data, 'ip', 'count');
+}
+
+// ── Top ports ─────────────────────────────────────────────────────────────────
+async function loadTopPorts() {
+  const data = await fetch('/api/top_ports?minutes=60&limit=10').then(r => r.json()).catch(() => []);
+  renderBarTable('ports-tbody', data, 'port', 'count');
+}
+
+// ── Rules summary (overview) ──────────────────────────────────────────────────
+async function loadRulesSummary() {
+  const data = await fetch('/api/alert_rules?minutes=1440').then(r => r.json()).catch(() => []);
+  renderBarTable('rules-tbody', data, 'rule', 'count');
+}
+
+// ── Alerts table ──────────────────────────────────────────────────────────────
+async function loadAlerts() {
+  const sev  = document.getElementById('alert-sev').value;
+  const rule = document.getElementById('alert-rule').value;
+  const win  = document.getElementById('alert-window').value;
+  let url    = `/api/alerts?limit=200&minutes=${win}`;
+  if (sev)  url += `&severity=${sev}`;
+  if (rule) url += `&rule=${rule}`;
+
+  const data  = await fetch(url).then(r => r.json()).catch(() => []);
+  const tbody = document.getElementById('alerts-tbody');
+  tbody.innerHTML = data.map(a => `
+    <tr>
+      <td>${fmtDateTime(a.timestamp)}</td>
+      <td>${a.rule}</td>
+      <td><span class="badge ${a.severity}">${a.severity}</span></td>
+      <td>${a.src_ip}</td>
+      <td>${a.dst_ip ?? '—'}</td>
+      <td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${a.message}">${a.message}</td>
+    </tr>
+  `).join('') || `<tr><td colspan="6" class="empty">No alerts found</td></tr>`;
+}
+
+// ── Packets table ─────────────────────────────────────────────────────────────
+async function loadPackets() {
+  const proto = document.getElementById('pkt-proto').value;
+  const src   = document.getElementById('pkt-src').value.trim();
+  const win   = document.getElementById('pkt-window').value;
+  let url     = `/api/packets?limit=200&minutes=${win}`;
+  if (proto) url += `&protocol=${proto}`;
+  if (src)   url += `&src_ip=${src}`;
+
+  const data  = await fetch(url).then(r => r.json()).catch(() => []);
+  const tbody = document.getElementById('packets-tbody');
+
+  const protocolColor = { TCP: '#58a6ff', UDP: '#3fb950', ICMP: '#d29922', OTHER: '#8b949e' };
+  tbody.innerHTML = data.map(p => `
+    <tr>
+      <td>${fmtDateTime(p.timestamp)}</td>
+      <td style="color:${protocolColor[p.protocol] ?? '#c9d1d9'};font-weight:600">${p.protocol ?? '—'}</td>
+      <td>${p.src_ip}</td>
+      <td>${p.dst_ip}</td>
+      <td>${p.sport ?? '—'}</td>
+      <td>${p.dport ?? '—'}</td>
+      <td>${p.flags ?? '—'}</td>
+      <td>${p.length}</td>
+    </tr>
+  `).join('') || `<tr><td colspan="8" class="empty">No packets found</td></tr>`;
+}
+
+// ── Refresh orchestration ─────────────────────────────────────────────────────
+async function refreshOverview() {
+  await Promise.all([
+    loadStats(), loadTimeline(), loadProtocols(),
+    loadTopSources(), loadRulesSummary(),
+  ]);
+}
+
+async function refreshAnalytics() {
+  await Promise.all([loadPktTimeline(), loadRulesChart(), loadTopPorts(), loadTopSources24h()]);
+}
+
+async function refreshAll() {
+  await refreshOverview();
+  await Promise.all([loadAlerts(), loadPackets(), refreshAnalytics()]);
+  document.getElementById('last-update').textContent =
+    'Updated ' + new Date().toLocaleTimeString();
+}
+
+// Bootstrap
+refreshAll();
+setInterval(refreshAll, 15_000);
+</script>
+</body>
+</html>
